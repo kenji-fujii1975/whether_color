@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>My Weather</title>
+<style>
+  :root{
+    --bg1:#f6f7fb;
+    --bg2:#ffffff;
+    --card:#ffffffcc;
+    --text:#111;
+    --border:#00000014;
+  }
+  body{
+    font-family:-apple-system, system-ui;
+    margin:0;
+    min-height:100vh;
+    color:var(--text);
+    background: radial-gradient(1200px 800px at 20% 10%, var(--bg2), var(--bg1));
+    transition: background 600ms ease;
+    display:flex;
+    align-items:flex-start;
+    justify-content:center;
+    padding:24px;
+  }
+  .card{
+    padding:16px;
+    border:1px solid var(--border);
+    border-radius:18px;
+    background:var(--card);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    max-width:420px;
+    width:100%;
+    box-shadow: 0 10px 30px #00000014;
+  }
+  h1{ font-size:20px; margin:0 0 8px; letter-spacing: .2px; }
+  p{ margin: 8px 0 12px; }
+  .row{ display:flex; gap:12px; flex-wrap:wrap; }
+  .pill{
+    padding:8px 12px;
+    border:1px solid var(--border);
+    border-radius:999px;
+    font-size:14px;
+    background:#ffffffa6;
+  }
+  button{
+    padding:10px 14px;
+    border-radius:12px;
+    border:1px solid var(--border);
+    background:#ffffffcc;
+    font-size:14px;
+  }
+  button:active{ transform: translateY(1px); }
+  .hint{ opacity:.75; font-size:12px; margin-top:10px; }
+</style>
+</head>
+
+<body>
+<div class="card">
+  <h1>My Weather</h1>
+  <p id="status">位置情報を取得して予報を表示します。</p>
+  <button id="btn">いまの場所で更新</button>
+  <div class="row" id="out"></div>
+  <div class="hint">背景は天気に合わせて変わります。</div>
+</div>
+
+<script>
+const WMO = {
+  0:"快晴",1:"晴れ",2:"薄曇",3:"曇",
+  45:"霧",48:"着氷性の霧",
+  51:"霧雨(弱)",53:"霧雨(中)",55:"霧雨(強)",
+  61:"雨(弱)",63:"雨(中)",65:"雨(強)",
+  71:"雪(弱)",73:"雪(中)",75:"雪(強)",
+  80:"にわか雨(弱)",81:"にわか雨(中)",82:"にわか雨(強)",
+  95:"雷雨"
+};
+
+function setThemeByWeatherCode(code){
+  // We set CSS variables; body uses them for the gradient.
+  // Groups based on WMO Weather interpretation.
+  let bg1="#f6f7fb", bg2="#ffffff";
+
+  const c = Number(code);
+
+  const isClear = (c === 0) || (c === 1);
+  const isPartly = (c === 2);
+  const isCloudy = (c === 3);
+  const isFog = (c === 45) || (c === 48);
+  const isDrizzle = (c >= 51 && c <= 57);
+  const isRain = (c >= 61 && c <= 67) || (c >= 80 && c <= 82);
+  const isSnow = (c >= 71 && c <= 77) || (c === 85) || (c === 86);
+  const isThunder = (c >= 95 && c <= 99);
+
+  if (isClear){
+    bg1 = "#fff1c7";  // warm sunlight
+    bg2 = "#cfe9ff";  // sky
+  } else if (isPartly){
+    bg1 = "#e7f1ff";
+    bg2 = "#fff3d9";
+  } else if (isCloudy){
+    bg1 = "#e8edf5";
+    bg2 = "#cfd8e6";
+  } else if (isFog){
+    bg1 = "#f2f4f7";
+    bg2 = "#d7dde6";
+  } else if (isDrizzle){
+    bg1 = "#e9f1ff";
+    bg2 = "#c7d3e9";
+  } else if (isRain){
+    bg1 = "#e3edff";
+    bg2 = "#b8c7e8";
+  } else if (isSnow){
+    bg1 = "#ffffff";
+    bg2 = "#dcecff";
+  } else if (isThunder){
+    bg1 = "#e9e7ff";
+    bg2 = "#bdb8e8";
+  }
+
+  document.documentElement.style.setProperty("--bg1", bg1);
+  document.documentElement.style.setProperty("--bg2", bg2);
+}
+
+async function fetchWeather(lat, lon){
+  const url = new URL("https://api.open-meteo.com/v1/forecast");
+  url.search = new URLSearchParams({
+    latitude: lat,
+    longitude: lon,
+    current: "temperature_2m,precipitation,wind_speed_10m,weather_code",
+    timezone: "Asia/Tokyo"
+  });
+
+  const r = await fetch(url);
+  if(!r.ok) throw new Error("API error");
+  return r.json();
+}
+
+function pill(label, value){
+  const div = document.createElement("div");
+  div.className = "pill";
+  div.textContent = `${label}: ${value}`;
+  return div;
+}
+
+async function run(){
+  const status = document.getElementById("status");
+  const out = document.getElementById("out");
+  out.innerHTML = "";
+  status.textContent = "位置情報取得中…";
+
+  const pos = await new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject, {
+      enableHighAccuracy: false,
+      timeout: 10000,
+      maximumAge: 300000
+    });
+  });
+
+  const { latitude, longitude } = pos.coords;
+  status.textContent = `取得OK（${latitude.toFixed(3)}, ${longitude.toFixed(3)}） 予報取得中…`;
+
+  const data = await fetchWeather(latitude, longitude);
+  const c = data.current;
+
+  setThemeByWeatherCode(c.weather_code);
+
+  status.textContent = `更新: ${c.time}`;
+  out.append(
+    pill("気温", `${c.temperature_2m}°C`),
+    pill("天気", WMO[c.weather_code] ?? `code:${c.weather_code}`),
+    pill("降水量", `${c.precipitation} mm`),
+    pill("風", `${c.wind_speed_10m} km/h`)
+  );
+}
+
+document.getElementById("btn").addEventListener("click", () =>
+  run().catch(e => {
+    document.getElementById("status").textContent = "エラー: " + e.message;
+  })
+);
+</script>
+</body>
+</html>
